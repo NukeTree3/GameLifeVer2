@@ -1,6 +1,10 @@
-package com.nuketree3.example;
+package com.nuketree3.example.gamelifever2;
+
+import javafx.beans.property.IntegerProperty;
+import javafx.beans.property.SimpleIntegerProperty;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.TimeUnit;
@@ -9,26 +13,54 @@ public class Plane {
 
     private int x;
     private int y;
+    private IntegerProperty iteration;
 
     private int[][] place;
 
-    private List<Cell> cells;
+    private final List<Cell> cells;
+
+    private volatile boolean isRun;
+    private volatile boolean isPaused;
+    private final Object pauseLock = new Object();
 
     public Plane(int x, int y) {
         this.x = x;
         this.y = y;
         place = new int[x][y];
-        cells = new ArrayList<>();
+        cells = Collections.synchronizedList(new ArrayList<>());
+        isRun = true;
+        isPaused = false;
+        iteration = new SimpleIntegerProperty(0);
     }
 
     public void start() throws InterruptedException {
         getStartConfigurationForCell();
         checkStartAlivePosition();
-        draw();
-        while (true){
+        while (isRun){
+            synchronized (pauseLock) {
+                while (isPaused) {
+                    pauseLock.wait();
+                }
+            }
             update();
-            draw();
-            TimeUnit.SECONDS.sleep(1);
+            iteration.set(iteration.get() + 1);
+            TimeUnit.MILLISECONDS.sleep(300);
+        }
+    }
+
+    public void pause() throws InterruptedException {
+        isPaused = true;
+    }
+
+    public void stop() throws InterruptedException {
+        isRun = false;
+        resume();
+    }
+
+    public void resume() throws InterruptedException {
+        synchronized (pauseLock) {
+            isPaused = false;
+            pauseLock.notifyAll();
         }
     }
 
@@ -82,7 +114,6 @@ public class Plane {
             if (cell.isAlive()) {
                 if(getCountAliveCellAround(cell) > 3){
                     cell.setAlive(false);
-                    //place[cell.getXPosition()][cell.getYPosition()] = 0;
                 }
                 else if(getCountAliveCellAround(cell) < 2){
                     cell.setAlive(false);
@@ -92,14 +123,11 @@ public class Plane {
                     cellsForDel.add(cell);
                 }else if(getCountAliveCellAround(cell) == 3){
                     cell.setAlive(true);
-                    //place[cell.getXPosition()][cell.getYPosition()] = 1;
                 }
             }
         }
 
-        for (Cell cell : cellsForDel) {
-            cells.remove(cell);
-        }
+        cells.removeAll(cellsForDel);
 
         rewriteCell();
     }
@@ -150,16 +178,6 @@ public class Plane {
         return count;
     }
 
-    public void draw(){
-        System.out.println(cells.size());
-        for (int[] x : place) {
-            for (int y : x) {
-                System.out.print(y + " ");
-            }
-            System.out.println();
-        }
-        System.out.println("__________________________________________");
-    }
 
     public void getStartConfigurationForCell(){
         Random random = new Random();
@@ -171,7 +189,7 @@ public class Plane {
     }
 
     public List<Cell> getCells() {
-        return cells;
+        return new ArrayList<>(cells);
     }
 
     public int getX() {
@@ -180,5 +198,9 @@ public class Plane {
 
     public int getY() {
         return y;
+    }
+
+    public IntegerProperty getIntegerProperty() {
+        return iteration;
     }
 }

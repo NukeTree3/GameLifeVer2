@@ -1,57 +1,85 @@
 package com.nuketree3.example.gamelifever2;
 
-import javafx.application.Application;
-import javafx.fxml.FXMLLoader;
+import javafx.animation.AnimationTimer;
+import javafx.application.Platform;
+import javafx.geometry.Orientation;
+import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.control.Separator;
+import javafx.scene.control.ToolBar;
 import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.Pane;
 import javafx.scene.paint.Color;
-import javafx.stage.Stage;
+import javafx.scene.text.Text;
 
-import java.io.IOException;
-
-public class HelloApplication extends Application {
-    private static final int CELL_SIZE = 15;
+public class LifeGameWindow {
+    private int cellSize;
     private Plane plane;
     private Canvas canvas;
+    private Color cellColor;
+    private Color backgroundColor;
     private GraphicsContext gc;
+    private boolean isWork = true;
 
-    @Override
-    public void start(Stage primaryStage) {
-        // Создаем игровое поле (например, 50x50)
-        int width = 50;
-        int height = 50;
-        plane = new Plane(width, height);
+    private int planeWidth, planeHeight;
 
-        // Инициализация Canvas для отрисовки
-        canvas = new Canvas(width * CELL_SIZE, height * CELL_SIZE);
+    private static int width;
+    private static int height;
+    private final MainApplication application;
+    private AnimationTimer timer;
+
+    private Thread gameThread;
+
+    public LifeGameWindow(int width, int height, MainApplication application) {
+        this.width = width;
+        this.height = height;
+        this.application = application;
+    }
+
+    public BorderPane start() {
+        if(planeWidth>planeHeight) {
+            cellSize = width/planeHeight;
+        }else {
+            cellSize = height/planeWidth;
+        }
+
+
+        plane = new Plane(planeWidth, planeHeight);
+
+        canvas = new Canvas(planeWidth * cellSize, planeHeight * cellSize);
         gc = canvas.getGraphicsContext2D();
 
-        // Настройка интерфейса
         BorderPane root = new BorderPane(canvas);
-        Scene scene = new Scene(root);
 
-        primaryStage.setTitle("Game of Life");
-        primaryStage.setScene(scene);
-        primaryStage.show();
+        root.setTop(createTopMenu());
 
-        // Запуск игрового цикла в отдельном потоке
-        new Thread(() -> {
+        gameThread = new Thread(() -> {
             try {
                 plane.start();
             } catch (InterruptedException e) {
                 e.printStackTrace();
             }
-        }).start();
+        });
+        gameThread.setDaemon(true);
+        gameThread.start();
 
-        // Обновление визуализации
         startVisualizationLoop();
+
+        return root;
+    }
+
+    private void stopAll() throws InterruptedException {
+        timer.stop();
+        plane.stop();
+        gameThread.interrupt();
     }
 
     private void startVisualizationLoop() {
-        // Таймер для обновления отображения
-        javafx.animation.AnimationTimer timer = new javafx.animation.AnimationTimer() {
+        timer = new javafx.animation.AnimationTimer() {
             @Override
             public void handle(long now) {
                 drawPlane();
@@ -60,32 +88,107 @@ public class HelloApplication extends Application {
         timer.start();
     }
 
+    private Node createTopMenu() {
+        ToolBar toolBar = new ToolBar();
+        toolBar.setStyle("-fx-background-color: #f0f0f0;");
+
+        Button controlButton = createButton();
+
+        Label iterationLabel = new Label("Generation: 0");
+
+        if(plane != null) {
+            plane.getIntegerProperty().addListener((observable, oldValue, newValue) -> {
+                Platform.runLater(() -> iterationLabel.setText("Generation: " +String.valueOf(newValue)));
+            });
+        }
+
+        Separator sep1 = new Separator();
+        sep1.setOrientation(Orientation.VERTICAL);
+
+        Separator sep2 = new Separator();
+        sep2.setOrientation(Orientation.VERTICAL);
+
+        toolBar.getItems().addAll(
+                controlButton,
+                sep1,
+                iterationLabel,
+                sep2
+        );
+
+        return toolBar;
+    }
+
+    private Button createButton() {
+        Button button = new Button();
+
+        button.setText("stop");
+
+
+        button.setOnAction(event -> {
+            if(isWork) {
+                isWork = false;
+                button.setText("start");
+                try {
+                    plane.pause();
+                } catch (InterruptedException e) {
+                    throw new RuntimeException(e);
+                }
+                timer.stop();
+            }else {
+                isWork = true;
+                button.setText("stop");
+                try {
+                    plane.resume();
+                } catch (InterruptedException e) {
+                    throw new RuntimeException(e);
+                }
+                timer.start();
+            }
+        });
+        return button;
+    }
+
     private void drawPlane() {
-        // Очищаем canvas
-        gc.setFill(Color.BLACK);
+        gc.setFill(backgroundColor);
         gc.fillRect(0, 0, canvas.getWidth(), canvas.getHeight());
 
-        // Рисуем живые клетки
-        gc.setFill(Color.RED);
+        gc.setFill(cellColor);
         for (Cell cell : plane.getCells()) {
             if (cell.isAlive()) {
-                gc.fillRect(cell.getXPosition() * CELL_SIZE,
-                        cell.getYPosition() * CELL_SIZE,
-                        CELL_SIZE, CELL_SIZE);
+                gc.fillRect(cell.getXPosition() * cellSize,
+                        cell.getYPosition() * cellSize,
+                        cellSize, cellSize);
             }
         }
 
-        // Рисуем сетку
-        gc.setStroke(Color.BLACK);
+        gc.setStroke(backgroundColor);
         for (int i = 0; i <= plane.getX(); i++) {
-            gc.strokeLine(i * CELL_SIZE, 0, i * CELL_SIZE, plane.getY() * CELL_SIZE);
+            gc.strokeLine(i * cellSize, 0, i * cellSize, plane.getY() * cellSize);
         }
         for (int i = 0; i <= plane.getY(); i++) {
-            gc.strokeLine(0, i * CELL_SIZE, plane.getX() * CELL_SIZE, i * CELL_SIZE);
+            gc.strokeLine(0, i * cellSize, plane.getX() * cellSize, i * cellSize);
         }
     }
 
-    public static void main(String[] args) {
-        launch(args);
+
+    public Scene getScene(int planeWidth, int planeHeight, Color cell, Color backgroundColor) {
+        this.planeWidth = planeWidth;
+        this.planeHeight = planeHeight;
+        this.cellColor = cell;
+        this.backgroundColor = backgroundColor;
+
+        Scene scene = new Scene(start(), width, height);
+
+        if(scene.getWindow() != null) {
+            scene.getWindow().setOnCloseRequest(event -> {
+                try {
+                    stopAll();
+                } catch (InterruptedException e) {
+                    throw new RuntimeException(e);
+                }
+            });
+        }
+
+        return scene;
     }
 }
